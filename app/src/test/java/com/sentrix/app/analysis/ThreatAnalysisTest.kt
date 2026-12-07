@@ -141,4 +141,50 @@ class ThreatAnalysisTest {
         assertTrue(result.explanations.any { it.contains("UPI PIN request") })
         assertTrue(result.recommendations.any { it.contains("Do not open links") })
     }
+
+    @Test
+    fun analysisExplanationsUseCorrectSingularAndPluralGrammar() {
+        val singleResult = analyzer.analyze(
+            targetType = ScanTargetType.URL,
+            indicators = ThreatIndicators(
+                listOf(ThreatIndicator(ThreatIndicatorType.SHORTENED_URL, "Shortened URL."))
+            ),
+            analyzedAtEpochMillis = 1L
+        )
+        assertEquals(
+            "Detected 1 type of actionable evidence across 1 category.",
+            singleResult.explanations.first()
+        )
+
+        val multiSameCategoryResult = analyzer.analyze(
+            targetType = ScanTargetType.URL,
+            indicators = ThreatIndicators(
+                listOf(
+                    ThreatIndicator(ThreatIndicatorType.SHORTENED_URL, "Shortened URL."),
+                    ThreatIndicator(ThreatIndicatorType.IP_ADDRESS_URL, "IP host.")
+                )
+            ),
+            analyzedAtEpochMillis = 2L
+        )
+        assertEquals(
+            "Detected 2 types of actionable evidence across 1 category.",
+            multiSameCategoryResult.explanations.first()
+        )
+
+        val multiCategoryResult = analyzer.analyze(
+            targetType = ScanTargetType.MESSAGE,
+            indicators = ThreatIndicators(
+                listOf(
+                    ThreatIndicator(ThreatIndicatorType.URGENT_LANGUAGE, "Urgency."),
+                    ThreatIndicator(ThreatIndicatorType.OTP_REQUEST, "OTP."),
+                    ThreatIndicator(ThreatIndicatorType.SHORTENED_URL, "Short link.")
+                )
+            ),
+            analyzedAtEpochMillis = 3L
+        )
+        assertEquals(
+            "Detected 3 types of actionable evidence across 3 categories.",
+            multiCategoryResult.explanations.first()
+        )
+    }
 }

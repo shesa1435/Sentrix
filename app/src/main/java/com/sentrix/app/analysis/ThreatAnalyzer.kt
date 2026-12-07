@@ -42,9 +42,13 @@ class ThreatAnalyzer(
         }
 
         return buildList {
+            val typeCount = indicators.uniqueActionableTypeCount
+            val categoryCount = indicators.actionableCategoryCount
+            val typeWord = if (typeCount == 1) "type" else "types"
+            val categoryWord = if (categoryCount == 1) "category" else "categories"
             add(
-                "Detected ${indicators.uniqueActionableTypeCount} type(s) of actionable evidence " +
-                    "across ${indicators.actionableCategoryCount} category or categories."
+                "Detected $typeCount $typeWord of actionable evidence " +
+                    "across $categoryCount $categoryWord."
             )
             indicators.actionable.forEach { indicator ->
                 add("${indicator.type.label.replaceFirstChar { it.uppercase() }}: ${indicator.summary}")

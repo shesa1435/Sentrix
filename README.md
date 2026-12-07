@@ -3,39 +3,46 @@
 **A privacy-first Android cybersecurity assistant.**  
 **Understand before you act.**
 
-Sentrix is an Android app in active early development. Its goal is to help people recognize potential scams and digital threats, understand the evidence behind a warning, and choose safer next steps.
+Sentrix is a local, privacy-first Android app designed to help people recognize potential scams and digital threats, understand the evidence behind a warning, and choose safer next steps.
 
-> **Current status:** The Android project and initial Gradle sync are complete. The first threat-analysis foundation has been added, including evidence models, risk classification, explainable results, and unit-test coverage. Input scanners, persistent storage, navigation, and the production UI are still under development.
+> **Current status (Stage 5E complete):** Sentrix now includes working deterministic URL and message scanners, the central threat-analysis and risk-classification engine, Hilt dependency injection, Room v2 local persistence with personal scan annotations and schema migration (`1 → 2`), `ScanViewModel` and `HistoryViewModel`, and a dark Material 3 Jetpack Compose UI covering Home, Scanner, Scan Results, History, Scan Details, and Settings.
 
 ## Vision
 
-Make cybersecurity understandable and useful to everyday users. Sentrix is being designed as a **scam decision assistant**: it should explain why something may be suspicious, communicate uncertainty, and recommend practical actions instead of simply displaying a scary warning.
+Make cybersecurity understandable and useful to everyday users. Sentrix is designed as a **scam decision assistant**: it explains why something may be suspicious, communicates uncertainty clearly, and recommends practical next steps instead of simply displaying a scary warning.
 
 ## Product principles
 
-- **Privacy-first:** Prefer on-device processing and minimize sensitive data collection and retention.
-- **User-controlled:** Analyze content the user chooses to submit; make optional monitoring explicit and revocable.
-- **Explainable:** Show the signals behind an assessment in clear language.
-- **Evidence-aware:** A risk indicator is not proof of fraud. No result guarantees safety.
-- **Accessible:** Plan for clear English and Tamil explanations.
+- **Privacy-first:** All current threat analysis runs locally on-device with zero automatic network lookups and minimal structured retention.
+- **User-controlled:** Analyze content the user chooses to submit; edit or delete saved local history and annotations anytime.
+- **Explainable:** Show the structured signals, risk weights, and explanations behind every assessment in clear language.
+- **Evidence-aware:** A risk indicator is not proof of fraud, and an absence of detected indicators (`UNKNOWN` / `LOW`) is never presented as proof of safety.
+- **Accessible:** Clear, concise explanations with planned multi-language expansion (such as Tamil) in future milestones.
 
 ## Current implementation
 
-### Implemented foundation
+### Implemented (Stages 1–5E)
 
-- Structured threat indicators with evidence categories and default risk weights.
-- Risk scoring with duplicate evidence of the same type prevented from inflating the score.
-- Risk classification into `UNKNOWN`, `LOW`, `MEDIUM`, and `HIGH`.
-- Confidence calculated separately from risk severity.
-- Explainable scan results with safety recommendations.
-- Unit tests for threat-analysis behavior.
+- **URL & Message Scanners (`UrlScanner`, `MessageScanner`):** Deterministic local pattern and rule-based extractors producing structured `ThreatIndicators` without separate risk scoring.
+- **Threat Analysis Engine (`ThreatAnalyzer`, `RiskClassifier`):** Deduplicates evidence types, classifies results into `UNKNOWN`, `LOW`, `MEDIUM`, and `HIGH`, computes confidence separately from risk score, and generates explainable summaries and safety recommendations.
+- **Local Persistence (Room v2, `sentrix.db`):**
+  - Stores redacted `ScanResult` summaries (`scan_history`) and optional user-editable personal annotations (`scan_annotations` with `ON DELETE CASCADE` foreign key and explicit `Migration(1, 2)`).
+  - Versioned JSON payload serialization (`ScanPayloadCodec`) with safe handling for unknown/malformed payloads.
+  - Excludes `sentrix.db` from Android cloud backup (`backup_rules.xml`) and device-to-device transfer (`data_extraction_rules.xml`).
+  - Automatically saves redacted summaries of completed scans locally (`LOW`, `MEDIUM`, `HIGH`, `UNKNOWN`) with in-memory `Mutex` duplicate-save protection and `Retry Save` support; raw messages, full URLs, passwords, OTPs, and UPI PINs are never persisted.
+- **Dependency Injection & Architecture:** Hilt (`2.61` with KSP), domain use cases (`AnalyzeUrlUseCase`, `AnalyzeMessageUseCase`) decoupled from persistence, and `ScanViewModel` / `HistoryViewModel`.
+- **Jetpack Compose Material 3 Dark UI:**
+  - **Home:** Local threat posture gauge (`SecurityScoreCard`), quick URL/Message scan actions, recent scans, and zero-raw-storage privacy summary.
+  - **Scanner:** Segmented URL / Message mode selector, input validation, IME-aware scrolling, and local processing state.
+  - **Scan Results:** Persistence status banner (`Saved locally` / `Retry Save`), risk & confidence indicators, detected signals with risk weights, explanations, and recommended actions.
+  - **History & Scan Details:** Threat-level filtering (`All`, `High`, `Medium`, `Low`, `Unknown`), single-scan and clear-all deletion, and immutable findings paired with editable personal labels/notes.
+  - **Settings & Privacy:** Verified on-device security and local storage guarantees.
 
-### In progress / not implemented yet
+### Future work (planned milestones)
 
-- URL and message scanners are currently scaffolding, not working detection engines.
-- Dashboard, scanner, history, settings, and navigation UI need implementation.
-- Database and repository classes need functional persistence behavior.
-- QR scanning, screenshot text extraction, notification analysis, and remote threat intelligence are future work.
+- Optional, consent-based notification analysis and local security alerts.
+- Screenshot text extraction (ML Kit Text Recognition) and QR code decoding (ZXing).
+- Expanded language support (English and Tamil security education) and optional consent-based threat intelligence.
 
 ## Technology stack
 
@@ -43,79 +50,66 @@ Make cybersecurity understandable and useful to everyday users. Sentrix is being
 | --- | --- |
 | Platform | Android |
 | Application ID | `com.sentrix.app` |
-| Language | Kotlin |
-| UI toolkit | Jetpack Compose |
-| Build system | Gradle (Kotlin DSL) |
-| Compile SDK | API 37 (configured) |
-| Target SDK | API 37 (configured) |
-| Minimum SDK | API 31 / Android 12 (configured) |
-| Unit testing | JUnit |
-| UI / instrumentation testing | AndroidX Test and Espresso dependencies |
-| Local persistence | Room (planned; implementation incomplete) |
-| Preferences | DataStore (planned) |
+| Language | Kotlin (`2.2.10`) |
+| UI toolkit | Jetpack Compose & Material 3 |
+| Build system | Gradle (Kotlin DSL, AGP `9.5.3`) |
+| Compile / Target SDK | API 37 |
+| Minimum SDK | API 31 (Android 12) |
+| Dependency Injection | Hilt (`2.61`, KSP `2.3.15`) |
+| Local persistence | Room (`2.8.5`, schema v2 exported) |
+| Serialization | `kotlinx-serialization-json` (`1.9.0`) |
+| Unit testing | JUnit 4, `kotlinx-coroutines-test` (`1.9.0`) |
+| UI / instrumentation testing | Compose UI Test, AndroidX Test, Espresso, Room Migration Testing |
 | Screenshot text extraction | ML Kit Text Recognition (planned) |
 | QR decoding | ZXing (planned) |
-| Optional networking | Retrofit / OkHttp (future, if needed) |
-| Possible backend | FastAPI and PostgreSQL (future, consent-based) |
-
-Dependencies and SDK settings may change as the project develops. The configured minimum SDK is API 31; Android 10 / API 29 is not currently the configured minimum.
+| Optional networking | Retrofit / OkHttp (future, consent-based only) |
 
 ## Architecture direction
 
-Sentrix separates the user interface, application/domain logic, threat analysis, and data access.
+Sentrix enforces a strict separation between scanning, threat analysis, domain use cases, persistence, and UI:
 
 ```text
-Android UI (Jetpack Compose)
+Jetpack Compose UI (Home / Scanner / Results / History / Details / Settings)
           |
-Application / Domain logic
-          |
-Threat analysis and risk assessment
-          |
-Scanner inputs and evidence
-          |
-Repositories
-     |             |
- Local data    Optional remote services
+ViewModels (ScanViewModel / HistoryViewModel)
+     |                              |
+Domain Use Cases             ScanRepository (RoomScanRepository)
+     |                              |
+Scanners -> ThreatIndicators   Room DB v2 (sentrix.db: scan_history + scan_annotations)
+     |
+ThreatAnalyzer -> RiskClassifier -> ScanResult
 ```
 
-Key responsibilities:
+### Source layout
 
-1. **Input:** Accept URLs, messages, screenshots, or QR content that the user chooses to analyze.
-2. **Detection:** Extract relevant signals using local rules and supported security intelligence.
-3. **Assessment:** Turn structured evidence into a risk level, score, confidence value, and explanation.
-4. **Guidance:** Explain why content may be suspicious and suggest safer next steps.
-5. **Privacy controls:** Make optional access, processing, and retention understandable and controllable.
+Under `app/src/main/java/com/sentrix/app/`:
 
-### Current source layout
-
-The code is organized under `app/src/main/java/com/sentrix/app/`:
-
-- `analysis/` — threat indicators, risk classification, and threat analysis.
-- `data/` — scan-result and threat-level models; repository work is incomplete.
-- `database/` — persistence scaffolding; database/DAO behavior is incomplete.
-- `scanner/` — URL and message scanner scaffolding.
-- `ui/` — Compose theme, components, navigation, and screen scaffolding.
-- `utils/` — utility scaffolding.
+- `analysis/` — `ThreatIndicators`, `ThreatAnalyzer`, and `RiskClassifier`.
+- `data/` — domain models (`ScanResult`, `SavedScan`, `ScanAnnotation`, `ThreatLevel`), `ScanRepository`, `RoomScanRepository`, `ScanResultMapper`, and `ScanPayloadCodec`.
+- `database/` — Room v2 entities (`ScanEntity`, `ScanAnnotationEntity`), `ScanWithAnnotation`, DAOs, and `SentrixDatabase` (`MIGRATION_1_2`).
+- `di/` — Hilt modules (`AnalysisModule`, `DatabaseModule`, `DispatcherModule`, `RepositoryModule`).
+- `domain/usecase/` — `AnalyzeUrlUseCase` and `AnalyzeMessageUseCase`.
+- `scanner/` — `UrlScanner` and `MessageScanner`.
+- `ui/` — dark Material 3 theme, reusable components, `SentrixNavigation`, screens (`home`, `scanner`, `history`, `settings`), and ViewModels (`ScanViewModel`, `HistoryViewModel`).
+- `utils/` — shared constants and validation helpers.
 
 ## Privacy and Android permission boundaries
 
-Sentrix follows an on-device-first approach.
+Sentrix follows an on-device-first approach:
 
-- User-initiated checks should work without broad device permissions.
-- No automatic cloud uploads. Any future cloud analysis must be disclosed and user-approved.
+- User-initiated URL and message checks work completely offline with zero broad device permissions.
+- No automatic cloud uploads or remote analysis calls.
 - No covert monitoring or unrestricted access to private conversations.
-- Sensitive message and notification content should be processed locally where practical and not retained by default.
-- Optional monitoring must be clearly explained and easy to disable.
-- Findings should explain their evidence and avoid claiming certainty without it.
+- Original user-submitted messages, full URLs, passwords, OTPs, and UPI PINs are never persisted or logged.
+- Saved scan history (`sentrix.db`) remains local to the device, is excluded from Android cloud backup and device transfer, and can be deleted individually or cleared at any time.
+- Findings always distinguish risk score from confidence and never present an absence of indicators as proof of safety.
 
-Planned permission boundaries:
+Planned future permission boundaries (not currently active):
 
-- Request camera access when the user opens the QR scanner.
-- Let users select screenshots through Android's photo-selection mechanisms.
-- If notification analysis is introduced, require the user to enable Android's Notification Access special permission in Settings. It can inspect only content Android exposes through notifications; it cannot read every private conversation.
-- Treat Usage Access as optional and limited to information Android makes available.
-- Do not rely on Accessibility Service, Device Administrator, or unrestricted SMS/call-log access for the MVP.
-- Do not intercept VPN traffic, automatically delete apps, or execute potentially malicious applications.
+- Request camera access only when a QR scanner feature is opened.
+- Use Android's photo-selection mechanisms for screenshot analysis.
+- Keep any future notification analysis strictly opt-in via Android's Notification Access special permission.
+- Do not rely on Accessibility Service, Device Administrator, or unrestricted SMS/call-log access for core MVP flows.
 
 Sentrix is not a replacement for antivirus software and does not promise complete device protection.
 
@@ -124,8 +118,8 @@ Sentrix is not a replacement for antivirus software and does not promise complet
 ### Requirements
 
 - Android Studio
-- Android SDK compatible with the project's configured SDK levels
-- JDK / Gradle support required by the project
+- Android SDK compatible with Compile SDK 37 / Min SDK 31
+- JDK 25 / Gradle toolchain configured by the project
 - An Android emulator or compatible Android device
 
 ### Run locally
@@ -136,27 +130,24 @@ Sentrix is not a replacement for antivirus software and does not promise complet
    git clone https://github.com/shesa1435/Sentrix.git
    ```
 
-2. Open the cloned project in Android Studio.
-3. Allow Gradle sync to complete.
-4. Create an Android Virtual Device in Device Manager, or connect a compatible Android device with USB debugging enabled.
-5. Select the `app` run configuration and your device.
-6. Build and run the application.
+2. Open the cloned project in Android Studio and allow Gradle sync to complete.
+3. Connect an Android device (USB debugging enabled) or create an AVD, then run the `app` configuration.
 
-### Run unit tests
+### Build and verify
 
 On Windows:
 
 ```powershell
-.\gradlew.bat test
+.\gradlew.bat testDebugUnitTest assembleDebug
+.\gradlew.bat connectedDebugAndroidTest
 ```
 
 On macOS / Linux:
 
 ```bash
-./gradlew test
+./gradlew testDebugUnitTest assembleDebug
+./gradlew connectedDebugAndroidTest
 ```
-
-The existence of tests in the repository does not by itself mean they have passed; run the command locally to verify the current checkout.
 
 ## Development roadmap
 
@@ -165,26 +156,26 @@ The existence of tests in the repository does not by itself mean they have passe
 - [x] Create the Android Studio project
 - [x] Configure the Gradle project and dependencies
 - [x] Complete initial Gradle sync
-- [ ] Verify a clean build and test run from the current checkout
-- [ ] Record supported device / Android-version checks
+- [x] Verify clean builds and unit/instrumentation test runs
+- [x] Record supported physical device checks (OnePlus `CPH2805` / Android 16)
 
 ### Phase 1 — Foundation
 
-- [x] Add initial threat indicator and evidence models
-- [x] Add deterministic risk classification
+- [x] Add threat indicator and evidence models
+- [x] Add deterministic risk classification (`UNKNOWN`, `LOW`, `MEDIUM`, `HIGH`)
 - [x] Add explainable threat-analysis result generation
-- [x] Add initial threat-analysis unit tests
-- [ ] Finalize app architecture and package responsibilities
-- [ ] Build the dashboard and navigation
-- [ ] Complete scan-result persistence models and repository behavior
-- [ ] Add settings, consent controls, and privacy information
+- [x] Add threat-analysis unit tests
+- [x] Finalize Hilt architecture, Room v2 schema (`Migration(1, 2)`), and package responsibilities
+- [x] Build Home, Scanner, Results, History, Scan Details, and Settings screens with navigation
+- [x] Complete redacted scan-result persistence, personal annotations, and deletion flows
+- [x] Add privacy notices, device-only backup exclusions, and verification coverage
 
 ### Phase 2 — Core security
 
-- [ ] Implement offline message analysis
-- [ ] Implement URL parsing and suspicious-pattern checks
-- [ ] Connect scanner evidence to the threat-analysis engine
-- [ ] Expand tests, edge cases, and false-positive handling
+- [x] Implement deterministic offline message analysis (`MessageScanner`)
+- [x] Implement URL parsing and suspicious-pattern checks (`UrlScanner`)
+- [x] Connect scanner evidence to the central `ThreatAnalyzer` engine
+- [x] Expand unit and Room/Compose instrumentation tests, edge cases, and privacy assertions
 
 ### Phase 3 — User-approved protection
 
@@ -207,13 +198,13 @@ The existence of tests in the repository does not by itself mean they have passe
 
 ## Responsible detection
 
-A suspicious indicator must not automatically be presented as proof of a scam. Sentrix should explain the evidence used, distinguish risk from confidence, account for false positives, and encourage users to verify important requests through independently obtained official channels.
+A suspicious indicator must not automatically be presented as proof of a scam. Sentrix explains the evidence used, distinguishes risk from confidence, accounts for false positives, and encourages users to verify important requests through independently obtained official channels.
 
 Do not use Sentrix as the sole basis for financial, legal, or emergency decisions.
 
 ## Contributing
 
-Sentrix is an early-stage project. Suggestions, bug reports, and carefully scoped contributions are welcome.
+Suggestions, bug reports, and carefully scoped contributions are welcome.
 
 Before proposing a feature, consider:
 
