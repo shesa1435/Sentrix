@@ -47,6 +47,7 @@ Verified project configuration from the architecture inspection:
 
 - Room: 2.8.5 (with KSP 2.3.15)
 - Hilt: 2.61 (with KSP 2.3.15)
+- WorkManager: 2.12.0 (`androidx-hilt-work` 1.4.0)
 - Kotlinx Serialization JSON: 1.9.0
 
 Do not upgrade unrelated dependencies without approval.
@@ -55,9 +56,9 @@ Do not upgrade unrelated dependencies without approval.
 
 ## 4. Existing Architecture
 
-The approved threat-analysis pipeline is:
+The approved unified threat-analysis pipeline is:
 
-Scanner → ThreatIndicators → ThreatAnalyzer → RiskClassifier → ScanResult
+Input Source → Source-specific Extraction → Normalization → Threat Intelligence Lookup Interface → Threat Indicators → Threat Analyzer → Risk Classifier → Scan Result
 
 Existing components include:
 
@@ -66,9 +67,38 @@ Existing components include:
 - `analysis/ThreatIndicators.kt`
 - `analysis/ThreatAnalyzer.kt`
 - `analysis/RiskClassifier.kt`
+- `analysis/ScanSource.kt`
+- `analysis/ThreatAnalysisPipeline.kt`
 
-### Scanners
+### Threat Intelligence Contract, Local Phishing DB & Feed Sync
 
+- `intelligence/ThreatIntelligence.kt`
+- `intelligence/local/LocalPhishingModels.kt`
+- `intelligence/local/LocalPhishingDatabaseCodec.kt`
+- `intelligence/local/LocalPhishingDatabaseStore.kt`
+- `intelligence/local/LocalPhishingThreatProvider.kt`
+- `intelligence/feed/PhishingFeedModels.kt`
+- `intelligence/feed/PhishingFeedParsers.kt`
+- `intelligence/feed/PhishingFeedTransport.kt`
+- `intelligence/feed/ThreatFeedSyncStatusStore.kt`
+- `intelligence/feed/PhishingFeedSyncOrchestrator.kt`
+- `intelligence/feed/PhishingFeedSyncWorker.kt`
+- `intelligence/feed/PhishingFeedSyncScheduler.kt`
+- `intelligence/safebrowsing/GoogleSafeBrowsingModels.kt`
+- `intelligence/safebrowsing/GoogleSafeBrowsingUrlExpressionGenerator.kt`
+- `intelligence/safebrowsing/GoogleSafeBrowsingRiceDecoder.kt`
+- `intelligence/safebrowsing/GoogleSafeBrowsingResponseParser.kt`
+- `intelligence/safebrowsing/GoogleSafeBrowsingTransport.kt`
+- `intelligence/safebrowsing/GoogleSafeBrowsingStore.kt`
+- `intelligence/safebrowsing/GoogleSafeBrowsingClient.kt`
+- `intelligence/safebrowsing/GoogleSafeBrowsingThreatProvider.kt`
+- `intelligence/safebrowsing/GoogleSafeBrowsingSyncWorker.kt`
+- `intelligence/safebrowsing/GoogleSafeBrowsingSyncScheduler.kt`
+
+### Scanners and Normalization
+
+- `scanner/PublicSuffixList.kt` (backed by bundled `resources/sentrix/public_suffix_list.dat`, MPL-2.0)
+- `scanner/UrlNormalizer.kt`
 - `scanner/UrlScanner.kt`
 - `scanner/MessageScanner.kt`
 
@@ -103,12 +133,14 @@ Existing components include:
 - `di/DatabaseModule.kt`
 - `di/RepositoryModule.kt`
 - `di/AnalysisModule.kt`
+- `di/ThreatIntelligenceModule.kt`
 - `di/DispatcherModule.kt`
 
 ### UI
 
 - `ui/viewmodel/ScanViewModel.kt`
 - `ui/viewmodel/HistoryViewModel.kt`
+- `ui/viewmodel/ThreatFeedSettingsViewModel.kt`
 - `ui/screens/home/HomeScreen.kt`
 - `ui/screens/scanner/ScannerScreen.kt`
 - `ui/screens/scanner/ScanResultScreen.kt`
@@ -119,12 +151,15 @@ Existing components include:
 - `ui/components/SecurityScoreCard.kt`
 - `ui/components/QuickActionCard.kt`
 - `ui/components/ThreatLevelBadge.kt`
+- `ui/components/GoogleSafeBrowsingAttributionCard.kt`
 - `ui/navigation/SentrixNavigation.kt`
 - `ui/theme/Color.kt`
 - `ui/theme/Type.kt`
 - `ui/theme/Theme.kt`
 
 The UI and persistence layers must remain separate from threat-analysis logic.
+
+For full end-to-end data flows, Room v2 schema details, DI wiring, testing layout, and Stage 6 readiness gaps, see `docs/ARCHITECTURE.md`.
 
 ---
 
@@ -274,13 +309,111 @@ Verified implementation:
 
 ---
 
+### Milestone 3 — Unified Protection & Hybrid Phishing Intelligence (Stage 6)
+
+Status: **Stages 6A, 6D, 6E, and 6E.1 complete and verified; Stages 6B–6C and 6F–6I planned (not yet implemented)**.
+
+**Rule:** Do not implement any Stage 6B, 6C, or 6F–6I code, Gradle dependencies, permissions, or database changes until the specific stage is explicitly authorized by the user.
+
+### Stage 6A — Unified Architecture and URL Intelligence
+
+Goal: Implement the unified threat-analysis pipeline, URL intelligence/normalization, `ThreatIntelligenceProvider` lookup interface, and multi-source pipeline compatibility without database schema changes or Stage 6D–6I features.
+
+Status: **Completed and verified**.
+
+Verified implementation:
+
+- Added `scanner/UrlNormalizer.kt` for deterministic URL validation, explicit authority/port parsing, hostname normalization, `IDN.toASCII` Unicode/Punycode handling, domain/subdomain extraction (including common two-label public suffixes), default-port normalization (`http:80`, `https:443`), canonicalization (stripping `userInfo` and `#fragment`), structural signals, and SHA-256 `ThreatLookupKeys`.
+- Refactored `UrlScanner` (`inspect` + `scan`) and `MessageScanner` (`inspect` + `scan`) to reuse `UrlNormalizer` without duplicating scoring or exposing raw URLs.
+- Added `intelligence/ThreatIntelligence.kt` (`ThreatLookupKeys`, `ThreatLookupRequest`, `ThreatIntelligenceProvider`, `ThreatIntelligenceMatch` with mandatory `recordValidated` enforcement) and `ThreatIndicatorType.REPORTED_PHISHING_URL`.
+- Added `analysis/ScanSource.kt` (`URL`, `MESSAGE`, `SMS`, `NOTIFICATION`, `QR`, `SCREENSHOT_OCR`) and `analysis/ThreatAnalysisPipeline.kt`, wired into `AnalyzeUrlUseCase.analyze()`, `AnalyzeMessageUseCase.analyze()`, `AnalysisModule` (empty `@Multibinds` provider set), and `ScanViewModel` while preserving Room v2 compatibility and `ScanPayloadCodec` v1.
+- Verified with `testDebugUnitTest` (98/98 unit tests passed, including `UrlNormalizerTest`, `ThreatAnalysisPipelineTest`, expanded `UrlScannerTest`, and `ScanPersistenceTest`), `connectedDebugAndroidTest` (21/21 instrumentation tests passed on `CPH2805 - 16`), and `assembleDebug`.
+
+### Stage 6D — Local Phishing Database
+
+Goal: Implement an isolated, integrity-verified offline-first local phishing database (`phishing_intel.db`), upgrade URL registrable-domain parsing with bundled Mozilla PSL data, and register `LocalPhishingThreatProvider` via Hilt without external feed downloads or Room migrations on `sentrix.db`.
+
+Status: **Completed and verified**.
+
+Verified implementation:
+
+- Added `scanner/PublicSuffixList.kt` backed by bundled `app/src/main/resources/sentrix/public_suffix_list.dat` (official Mozilla PSL, MPL-2.0) supporting ICANN + Private sections, wildcard (`*.`), and exception (`!`) rules, and wired it into `UrlNormalizer`.
+- Added `intelligence/local/LocalPhishingModels.kt`, `LocalPhishingDatabaseCodec.kt` (`SXDB` v1 binary format with magic header, schema version `1`, SHA-256 payload digest, per-record invariant validation, and zero trailing bytes), `LocalPhishingDatabaseStore.kt` (isolated in `noBackupFilesDir/threat_intel/phishing_intel.db`, staging verification, `ATOMIC_MOVE` replacement, `.bak` rollback, and graceful missing/empty/corrupted DB handling), and `LocalPhishingThreatProvider.kt` (`EXACT_URL`/`HOSTNAME` → `VERIFIED_MATCH`; `REGISTRABLE_DOMAIN` → `SUSPICIOUS_SIGNAL` only).
+- Added `di/ThreatIntelligenceModule.kt` binding `LocalPhishingThreatProvider` into `Set<ThreatIntelligenceProvider>` via `@IntoSet` and providing `PublicSuffixList` to `AnalysisModule`.
+- Verified with `testDebugUnitTest` (117/117 unit tests passed, including `PublicSuffixListTest`, `LocalPhishingDatabaseTest`, `LocalPhishingThreatProviderPipelineTest`, and updated `UrlNormalizerTest`), `connectedDebugAndroidTest` (23/23 instrumentation tests passed on `CPH2805 - 16`, including `ThreatIntelligenceHiltTest`), and `assembleDebug`.
+
+### Stage 6E — PhishTank and OpenPhish Integration
+
+Goal: Integrate PhishTank and OpenPhish threat-intelligence acquisition, strict HTTPS transport, constrained provenance/trust evaluation, WorkManager background & manual sync, and Settings sync disclosures without uploading user data or violating provider licensing terms.
+
+Status: **Completed and verified**.
+
+Verified implementation:
+
+- Added `PhishingFeedModels.kt` (`PhishingFeedProvider`, `PhishingFeedConfiguration`, `PhishingFeedTrustPolicy`, `FeedAuthenticityLevel`, `FeedProvenanceVerdict`, `FeedSyncMetadata`, `FeedSyncOutcome`), `PhishingFeedParsers.kt` (`PhishTankFeedParser` with bounded GZIP + JSON parsing, `OpenPhishFeedParser` for `feed.txt`, emitting `EXACT_URL` SHA-256 records only with zero raw URLs), and `PhishingFeedTransport.kt` (`HttpsPhishingFeedClient` with allowlisted HTTPS hosts, bounded redirect verification, descriptive `User-Agent`, `ETag`/`304`, `Content-Length` verification, and `429`/`509` handling).
+- Configured `app/build.gradle.kts` (`buildConfig = true`) to read optional untracked `sentrix.phishtank.appKey` / `PHISHTANK_APP_KEY` (default `""`, falling back to keyless PhishTank URL) and `sentrix.openphish.writtenPermissionGranted` / `SENTRIX_OPENPHISH_WRITTEN_PERMISSION_GRANTED` (default `false`). Kept OpenPhish Community disabled by default in both `ThreatIntelligenceModule` and `PhishingFeedSyncOrchestrator` due to OpenPhish Community terms restrictions.
+- Updated `LocalPhishingThreatProvider` with `PhishingFeedTrustPolicy` so external transport-only feeds emit `SUSPICIOUS_SIGNAL` (PhishTank weight `45`, OpenPhish weight `35`) instead of `VERIFIED_MATCH`, while unrecognized provenance remains non-actionable (`INCONCLUSIVE`, `recordValidated = false`).
+- Added `ThreatFeedSyncStatusStore`, `PhishingFeedSyncOrchestrator` (`Mutex`-serialized, cached fallback, last-known-good `phishing_intel.db` preservation), `PhishingFeedSyncWorker` (`@HiltWorker`, max 3 retries), and `PhishingFeedSyncScheduler` (`NetworkType.CONNECTED` Wi-Fi + mobile data, 12h periodic + manual sync, `KEEP` deduplication, 30s exponential backoff); updated `SentrixApplication` (`Configuration.Provider`) and `AndroidManifest.xml` (`INTERNET`, `ACCESS_NETWORK_STATE`, `WorkManagerInitializer` disabled).
+- Added `ThreatFeedSettingsViewModel` and updated `SettingsScreen` (`Local Threat Intelligence` card showing DB health, sync status, Wi-Fi & mobile data policy, `"Sync Threat Feeds"` manual trigger, and accurate PhishTank/OpenPhish trust & license disclosures).
+- Verified with `testDebugUnitTest` (129/129 unit tests passed), `connectedDebugAndroidTest` (27/27 instrumentation tests passed on `CPH2805 - 16`), and `assembleDebug`.
+
+### Stage 6E.1 — Google Safe Browsing v5 Integration (Opt-In Real-Time URL Reputation)
+
+Goal: Integrate Google Safe Browsing v5 Real-Time Mode as an opt-in, privacy-preserving `ThreatIntelligenceProvider` without uploading full URLs/messages, modifying Room v2 schema, or disrupting Stage 6D/6E local phishing intelligence.
+
+Status: **Completed and verified**.
+
+Verified implementation:
+
+- Configured `app/build.gradle.kts` to read optional untracked `sentrix.googleSafeBrowsing.apiKey` / `GOOGLE_SAFE_BROWSING_API_KEY` (default `""`) into `BuildConfig.GOOGLE_SAFE_BROWSING_API_KEY`.
+- Added `GOOGLE_SAFE_BROWSING_SOCIAL_ENGINEERING`, `GOOGLE_SAFE_BROWSING_MALWARE`, `GOOGLE_SAFE_BROWSING_UNWANTED_SOFTWARE`, and `GOOGLE_SAFE_BROWSING_PHA` (`isGoogleSafeBrowsing`) to `ThreatIndicatorType` while preserving Room v2 and `ScanPayloadCodec` v1 compatibility.
+- Implemented `intelligence/safebrowsing/`: Google v5 URL canonicalization & host-suffix/path-prefix SHA-256 expression generation (`GoogleSafeBrowsingUrlExpressionGenerator`), 32-bit/256-bit Golomb-Rice decoding & SHA-256 list checksum verification (`GoogleSafeBrowsingRiceDecoder`), forward-compatible JSON parsing (`GoogleSafeBrowsingResponseParser`), strict `safebrowsing.googleapis.com` HTTPS transport (`HttpsGoogleSafeBrowsingClient`, using `hashes:search` and `hashLists:batchGet` only—never `urls.search`), isolated `noBackupFilesDir/google_safe_browsing/` storage with 24h empty-cache cap and 30-min unsafe freshness enforcement (`GoogleSafeBrowsingStore`), full Real-Time Mode (`gc-32b` + 4-byte threat lists + prefix cache fallback) in `GoogleSafeBrowsingClient`, opt-in `GoogleSafeBrowsingThreatProvider`, and consent-gated `GoogleSafeBrowsingSyncWorker` / `GoogleSafeBrowsingSyncScheduler` (`SentrixApplication`).
+- Wired `ThreatIntelligenceModule`, updated `ThreatFeedSettingsViewModel` & `SettingsScreen` (opt-in switch default OFF, pre-enablement false-positive/negative & non-commercial disclosures, API key configured/not-configured status, service state, list counts, manual sync trigger), and added `GoogleSafeBrowsingAttributionCard` (`"Advisory provided by Google"` + threat-type Learn-More links) strictly gated to `ThreatIndicatorType.isGoogleSafeBrowsing` on `ScanResultScreen` and `ScanDetailScreen`.
+- Verified with `testDebugUnitTest` (145/145 unit tests passed), `connectedDebugAndroidTest` (33/33 instrumentation tests passed on `CPH2805 - 16`), and `assembleDebug`.
+
+#### Finalized Implementation Order
+
+1. **Stage 6A** — Unified Architecture and URL Intelligence (**Completed and verified**)
+2. **Stage 6D** — Local Phishing Database (**Completed and verified**)
+3. **Stage 6E** — PhishTank and OpenPhish Integration (**Completed and verified**)
+4. **Stage 6E.1** — Google Safe Browsing v5 Integration (**Completed and verified**)
+5. **Stage 6B** — Default SMS Application (**Planned**)
+6. **Stage 6C** — Automatic Message Protection (**Planned**)
+7. **Stage 6F** — QR Analyzer (**Planned**)
+8. **Stage 6G** — Screenshot Analyzer (**Planned**)
+9. **Stage 6H** — Optional Online Reputation (**Planned**)
+10. **Stage 6I** — Integration and Release Verification (**Planned**)
+
+#### Finalized Technical & Product Decisions (Planned)
+
+- **Core stack:** Kotlin + Jetpack Compose + existing Hilt + Room/SQLite.
+- **Threat-feed synchronization:** WorkManager background sync (Wi-Fi and mobile data) plus manual updates, with integrity verification and safe atomic installation.
+- **Hybrid intelligence:** Local-first threat analysis combining a local phishing database (PhishTank and OpenPhish evaluated as feed providers) with existing offline `UrlScanner` heuristics, plus optional user-opt-in online reputation lookup configured through Settings.
+- **Messaging protection:** Sentrix can serve as the Default SMS application (Stage 6B); other messaging apps use Notification Access + manual scanning (Stage 6C).
+- **QR & Screenshot analyzers:** Custom CameraX + ML Kit QR scanner (Stage 6F) and bundled on-device ML Kit OCR (Stage 6G), keeping `ThreatAnalyzer` and `RiskClassifier` central.
+
+#### Stage 6 Privacy & Safety Rules
+
+- Never auto-open suspicious URLs.
+- Never persist complete submitted URLs, raw messages, OTPs, passwords, or UPI PINs in threat history.
+- Process QR codes and screenshot OCR strictly locally on-device.
+- Never auto-connect to Wi-Fi networks parsed from QR payloads.
+- Never access private databases of other messaging apps.
+- Online reputation checks must respect explicit user consent in Settings.
+- Threat-feed synchronization must never upload personal messages or scan history.
+- Never replace an active threat database with an unverified or invalid feed.
+- Preserve existing `scan_history` and `scan_annotations` compatibility across migrations.
+
+---
+
 ## 8. Architecture Restrictions
 
 Do not introduce these without explicit approval:
 
 - Koin.
 - DataStore.
-- Networking frameworks.
+- Networking frameworks (except `HttpsURLConnection` / `WorkManager` within explicitly approved Stage 6E feed-sync or consent-gated Stage 6H reputation lookup).
+- CameraX or ML Kit dependencies (until Stages 6F and 6G are explicitly approved).
 - Cloud databases.
 - Remote AI services.
 - Unnecessary abstraction layers.
