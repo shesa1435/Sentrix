@@ -99,5 +99,34 @@ class UrlScannerTest {
         assertTrue(evidence.isEmpty())
     }
 
+    @Test
+    fun unicodeInternationalizedDomainProducesLookalikeEvidenceWithoutExposingHost() {
+        val evidence = scanner.scan("https://ex\u0430mple.com/login").detected
+
+        assertEquals(listOf(ThreatIndicatorType.LOOKALIKE_DOMAIN), evidence.types())
+        assertFalse(evidence.single().summary.contains("xn--"))
+        assertFalse(evidence.single().summary.contains("ex\u0430mple"))
+    }
+
+    @Test
+    fun uppercaseSubdomainAndTrailingDotShortenersAreDetected() {
+        listOf(
+            "HTTPS://BIT.LY/example",
+            "https://m.bit.ly/example",
+            "https://tinyurl.com./example"
+        ).forEach { url ->
+            assertEquals(listOf(ThreatIndicatorType.SHORTENED_URL), scanner.scan(url).detected.types())
+        }
+    }
+
+    @Test
+    fun malformedIpAndInvalidPortProduceUnknownEvidence() {
+        val badIp = scanner.scan("https://999.1.1.1/login").detected
+        assertEquals(listOf(ThreatIndicatorType.UNKNOWN), badIp.types())
+
+        val badPort = scanner.scan("https://example.com:99999/login").detected
+        assertEquals(listOf(ThreatIndicatorType.UNKNOWN), badPort.types())
+    }
+
     private fun List<ThreatIndicator>.types(): List<ThreatIndicatorType> = map { it.type }
 }

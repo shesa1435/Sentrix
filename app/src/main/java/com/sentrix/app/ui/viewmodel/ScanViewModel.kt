@@ -77,8 +77,8 @@ class ScanViewModel internal constructor(
         @DefaultDispatcher analysisDispatcher: CoroutineDispatcher,
         @IoDispatcher ioDispatcher: CoroutineDispatcher
     ) : this(
-        analyzeUrl = { input -> analyzeUrlUseCase(input) },
-        analyzeMessage = { input -> analyzeMessageUseCase(input) },
+        analyzeUrl = { input -> analyzeUrlUseCase.analyze(input) },
+        analyzeMessage = { input -> analyzeMessageUseCase.analyze(input) },
         scanRepository = scanRepository,
         analysisDispatcher = analysisDispatcher,
         ioDispatcher = ioDispatcher

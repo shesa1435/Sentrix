@@ -5,10 +5,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import com.sentrix.app.R
 import com.sentrix.app.analysis.ThreatIndicator
@@ -19,6 +25,7 @@ import com.sentrix.app.data.ScanAnnotation
 import com.sentrix.app.data.ScanResult
 import com.sentrix.app.data.ScanTargetType
 import com.sentrix.app.data.ThreatLevel
+import com.sentrix.app.intelligence.safebrowsing.GoogleSafeBrowsingServiceState
 import com.sentrix.app.ui.components.BottomNavItem
 import com.sentrix.app.ui.components.BottomNavigationBar
 import com.sentrix.app.ui.components.SecurityScoreCard
@@ -33,9 +40,11 @@ import com.sentrix.app.ui.screens.settings.SettingsScreenContent
 import com.sentrix.app.ui.theme.SentrixTheme
 import com.sentrix.app.ui.viewmodel.AnalysisStatus
 import com.sentrix.app.ui.viewmodel.AnnotationEditorState
+import com.sentrix.app.ui.viewmodel.GoogleSafeBrowsingUiState
 import com.sentrix.app.ui.viewmodel.HistoryUiState
 import com.sentrix.app.ui.viewmodel.PersistenceStatus
 import com.sentrix.app.ui.viewmodel.ScanUiState
+import com.sentrix.app.ui.viewmodel.ThreatFeedUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -129,6 +138,95 @@ class SentrixUiFoundationTest {
     }
 
     @Test
+    fun googleAttributionAppearsOnlyWhenGoogleSafeBrowsingIndicatorIsPresent() {
+        val gsbResult = ScanResult(
+            targetType = ScanTargetType.URL,
+            analyzedAtEpochMillis = 1_765_000_000_000L,
+            threatLevel = ThreatLevel.HIGH,
+            confidence = 0.60,
+            riskScore = 60,
+            indicators = ThreatIndicators(
+                listOf(
+                    ThreatIndicator(
+                        type = ThreatIndicatorType.GOOGLE_SAFE_BROWSING_SOCIAL_ENGINEERING,
+                        summary = "Destination matched a Google Safe Browsing v5 entry indicating suspected social engineering."
+                    )
+                )
+            ),
+            explanations = listOf("Detected suspected social engineering."),
+            recommendations = listOf("Verify independently.")
+        )
+
+        composeRule.setContent {
+            SentrixTheme {
+                ScanResultScreenContent(
+                    uiState = ScanUiState(
+                        analysisStatus = AnalysisStatus.Completed(scanKey = 1L, result = gsbResult),
+                        persistenceStatus = PersistenceStatus.Idle
+                    ),
+                    onNavigateBack = {},
+                    onRetrySave = {},
+                    onScanAnother = {},
+                    onOpenSavedScan = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Advisory provided by Google")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Learn more about Social Engineering")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun googleAttributionIsAbsentForPhishTankOnlyAndLocalScans() {
+        val phishTankOnlyScan = SavedScan(
+            id = 10L,
+            result = ScanResult(
+                targetType = ScanTargetType.URL,
+                analyzedAtEpochMillis = 1_765_000_000_000L,
+                threatLevel = ThreatLevel.HIGH,
+                confidence = 0.55,
+                riskScore = 60,
+                indicators = ThreatIndicators(
+                    listOf(
+                        ThreatIndicator(
+                            type = ThreatIndicatorType.REPORTED_PHISHING_URL,
+                            summary = "Destination matched PhishTank reported phishing feed."
+                        )
+                    )
+                ),
+                explanations = listOf("Matched PhishTank local database."),
+                recommendations = listOf("Do not open link.")
+            )
+        )
+
+        composeRule.setContent {
+            SentrixTheme {
+                ScanDetailScreenContent(
+                    detailState = ScanDetailLoadState.Loaded(phishTankOnlyScan),
+                    annotationEditor = null,
+                    errorMessage = null,
+                    onNavigateBack = {},
+                    onStartEditAnnotation = {},
+                    onUpdateLabel = {},
+                    onUpdateNote = {},
+                    onSaveAnnotation = {},
+                    onDismissAnnotationEditor = {},
+                    onDeleteAnnotation = {},
+                    onDeleteScan = {},
+                    onClearError = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Advisory provided by Google").assertDoesNotExist()
+        composeRule.onNodeWithText("Safe Browsing Advisory").assertDoesNotExist()
+    }
+
+    @Test
     fun historyAndScanDetailScreensRenderFiltersAndAnnotationEditor() {
         val sampleScan = SavedScan(
             id = 1L,
@@ -211,6 +309,60 @@ class SentrixUiFoundationTest {
         composeRule.onNodeWithText("Settings & Privacy").assertIsDisplayed()
         composeRule.onNodeWithText("Deterministic Local Analysis").assertIsDisplayed()
         composeRule.onNodeWithText("Redacted History Persistence").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreenDisplaysThreatIntelligenceSyncAndTriggersManualSync() {
+        var manualSyncTriggered = false
+        composeRule.setContent {
+            SentrixTheme {
+                SettingsScreenContent(
+                    onManualSyncClick = { manualSyncTriggered = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Local Threat Intelligence").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Wi-Fi & Mobile Data (12h)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sync Threat Feeds").performScrollTo().performClick()
+        assertTrue(manualSyncTriggered)
+    }
+
+    @Test
+    fun settingsScreenDisplaysGoogleSafeBrowsingToggleAndDisclosures() {
+        var toggledTo: Boolean? = null
+        composeRule.setContent {
+            SentrixTheme {
+                SettingsScreenContent(
+                    feedUiState = ThreatFeedUiState(
+                        googleSafeBrowsing = GoogleSafeBrowsingUiState(
+                            enabledByUser = false,
+                            apiKeyConfigured = true,
+                            serviceState = GoogleSafeBrowsingServiceState.DISABLED_BY_USER
+                        )
+                    ),
+                    onGoogleSafeBrowsingToggle = { toggledTo = it }
+                )
+            }
+        }
+
+        composeRule.onNode(hasScrollAction())
+            .performScrollToNode(hasText("Google Safe Browsing v5 (Opt-In)"))
+        composeRule.onNodeWithText("Google Safe Browsing v5 (Opt-In)").assertIsDisplayed()
+
+        composeRule.onNode(hasScrollAction())
+            .performScrollToNode(hasContentDescription("Enable Google Safe Browsing v5"))
+        composeRule.onNodeWithContentDescription("Enable Google Safe Browsing v5")
+            .performClick()
+        assertEquals(true, toggledTo)
+
+        composeRule.onNode(hasScrollAction())
+            .performScrollToNode(hasText("Sync Safe Browsing Lists"))
+        composeRule.onNodeWithText("Sync Safe Browsing Lists").assertIsNotEnabled()
+
+        composeRule.onNode(hasScrollAction())
+            .performScrollToNode(hasText("Accuracy & Usage Disclosure"))
+        composeRule.onNodeWithText("Accuracy & Usage Disclosure").assertIsDisplayed()
     }
 
     @Test

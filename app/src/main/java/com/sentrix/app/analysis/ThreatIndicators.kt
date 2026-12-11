@@ -33,7 +33,34 @@ enum class ThreatIndicatorType(
     PAYMENT_REQUEST(EvidenceCategory.PAYMENT, 30, "payment request"),
     MALWARE_DOWNLOAD_REQUEST(EvidenceCategory.MALWARE, 70, "download request"),
     SENDER_SPOOFING(EvidenceCategory.SENDER, 40, "sender spoofing"),
-    UNKNOWN(EvidenceCategory.SOCIAL_ENGINEERING, 0, "unclassified evidence")
+    REPORTED_PHISHING_URL(EvidenceCategory.URL, 60, "reported phishing URL"),
+    GOOGLE_SAFE_BROWSING_SOCIAL_ENGINEERING(
+        EvidenceCategory.URL,
+        60,
+        "suspected social engineering (Google Safe Browsing)"
+    ),
+    GOOGLE_SAFE_BROWSING_MALWARE(
+        EvidenceCategory.MALWARE,
+        60,
+        "suspected malware (Google Safe Browsing)"
+    ),
+    GOOGLE_SAFE_BROWSING_UNWANTED_SOFTWARE(
+        EvidenceCategory.MALWARE,
+        45,
+        "suspected unwanted software (Google Safe Browsing)"
+    ),
+    GOOGLE_SAFE_BROWSING_PHA(
+        EvidenceCategory.MALWARE,
+        60,
+        "suspected potentially harmful app (Google Safe Browsing)"
+    ),
+    UNKNOWN(EvidenceCategory.SOCIAL_ENGINEERING, 0, "unclassified evidence");
+
+    val isGoogleSafeBrowsing: Boolean
+        get() = this == GOOGLE_SAFE_BROWSING_SOCIAL_ENGINEERING ||
+            this == GOOGLE_SAFE_BROWSING_MALWARE ||
+            this == GOOGLE_SAFE_BROWSING_UNWANTED_SOFTWARE ||
+            this == GOOGLE_SAFE_BROWSING_PHA
 }
 
 /**

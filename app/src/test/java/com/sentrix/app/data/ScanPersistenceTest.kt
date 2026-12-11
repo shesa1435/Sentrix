@@ -43,6 +43,22 @@ class ScanPersistenceTest {
     }
 
     @Test
+    fun reportedPhishingUrlIndicatorRoundTripsWithVersionOneCodec() {
+        val indicators = ThreatIndicators(
+            listOf(
+                ThreatIndicator(
+                    type = ThreatIndicatorType.REPORTED_PHISHING_URL,
+                    summary = "Normalized destination matched a verified local phishing record."
+                )
+            )
+        )
+
+        val encoded = codec.encodeIndicators(indicators)
+        assertTrue(encoded.contains(""""version":1"""))
+        assertEquals(indicators, codec.decodeIndicators(encoded))
+    }
+
+    @Test
     fun explicitUnknownIndicatorRoundTripsWithOriginalSummaryAndZeroWeight() {
         val emptyUrlResult = AnalyzeUrlUseCase()("", analyzedAtEpochMillis = 77L)
         val entity = mapper.toEntity(emptyUrlResult)

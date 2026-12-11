@@ -48,6 +48,7 @@ import com.sentrix.app.analysis.ThreatIndicators
 import com.sentrix.app.data.ScanResult
 import com.sentrix.app.data.ScanTargetType
 import com.sentrix.app.data.ThreatLevel
+import com.sentrix.app.ui.components.GoogleSafeBrowsingAttributionCard
 import com.sentrix.app.ui.components.ThreatLevelBadge
 import com.sentrix.app.ui.theme.SentrixTheme
 import com.sentrix.app.ui.viewmodel.AnalysisStatus
@@ -169,6 +170,12 @@ fun ScanResultScreenContent(
 
             item {
                 ScanResultSummaryCard(result = result)
+            }
+
+            if (result.indicators.detected.any { it.type.isGoogleSafeBrowsing }) {
+                item {
+                    GoogleSafeBrowsingAttributionCard(indicators = result.indicators.detected)
+                }
             }
 
             item {

@@ -5,6 +5,11 @@ import com.sentrix.app.analysis.ThreatIndicators
 import com.sentrix.app.analysis.ThreatIndicatorType
 import java.util.Locale
 
+data class MessageInspectionResult(
+    val indicators: ThreatIndicators,
+    val urlInspections: List<UrlInspectionResult>
+)
+
 /**
  * Performs deterministic, local-only checks on user-provided message text.
  *
@@ -14,17 +19,24 @@ import java.util.Locale
 class MessageScanner(
     private val urlScanner: UrlScanner = UrlScanner()
 ) {
-    fun scan(message: String): ThreatIndicators {
+    fun inspect(message: String): MessageInspectionResult {
         val input = message.trim()
         if (input.isEmpty()) {
-            return ThreatIndicators(
-                listOf(
-                    ThreatIndicator(
-                        type = ThreatIndicatorType.UNKNOWN,
-                        summary = "Message input is empty."
+            return MessageInspectionResult(
+                indicators = ThreatIndicators(
+                    listOf(
+                        ThreatIndicator(
+                            type = ThreatIndicatorType.UNKNOWN,
+                            summary = "Message input is empty."
+                        )
                     )
-                )
+                ),
+                urlInspections = emptyList()
             )
+        }
+
+        val urlInspections = extractUrls(input).map { url ->
+            urlScanner.inspect(url)
         }
 
         val indicators = buildList {
@@ -82,13 +94,18 @@ class MessageScanner(
                 )
             }
 
-            extractUrls(input).forEach { url ->
-                addAll(urlScanner.scan(url).detected)
+            urlInspections.forEach { inspection ->
+                addAll(inspection.indicators.detected)
             }
         }
 
-        return ThreatIndicators(indicators.distinctBy { it.type })
+        return MessageInspectionResult(
+            indicators = ThreatIndicators(indicators.distinctBy { it.type }),
+            urlInspections = urlInspections
+        )
     }
+
+    fun scan(message: String): ThreatIndicators = inspect(message).indicators
 
     private fun containsDirectPattern(input: String, patterns: List<Regex>): Boolean =
         patterns.any { pattern ->
